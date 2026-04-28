@@ -32,6 +32,12 @@ export interface PlexMediaItem {
   viewedLeafCount?: number;
   childCount?: number;
   index?: number;
+  viewOffset?: number;
+  lastViewedAt?: number;
+  grandparentTitle?: string;
+  grandparentRatingKey?: string;
+  grandparentThumb?: string;
+  parentIndex?: number;
   Media?: Array<{
     Part: Array<{
       key: string;
@@ -43,7 +49,13 @@ export interface PlexMediaItem {
     container: string;
     width: number;
     height: number;
+    videoResolution?: string;
   }>;
+}
+
+export interface PlexFacet {
+  key: string;
+  title: string;
 }
 
 function getServerUrl(): string {
@@ -56,7 +68,6 @@ export function setServerUrl(url: string) {
   localStorage.setItem('plex_server', url);
 }
 
-// Fetch helper that adds auth headers and handles errors
 async function plexFetch(url: string): Promise<Response> {
   const res = await fetch(url, { headers: getPlexHeaders() });
   if (!res.ok) {
@@ -65,8 +76,6 @@ async function plexFetch(url: string): Promise<Response> {
   return res;
 }
 
-// For server API calls, we go direct (Plex servers set CORS headers when
-// the X-Plex-Token is present). If that fails we'll know from the error.
 function serverApi(path: string): string {
   const base = getServerUrl();
   return `${base}${path}`;
@@ -119,6 +128,78 @@ export async function getChildren(ratingKey: string): Promise<PlexMediaItem[]> {
   const res = await plexFetch(serverApi(`/library/metadata/${ratingKey}/children`));
   const data = await res.json();
   return data.MediaContainer?.Metadata || [];
+}
+
+export interface QueryLibraryParams {
+  genre?: string;
+  year?: string | number;
+  resolution?: string;
+  sort?: string;
+  limit?: number;
+  start?: number;
+  unwatched?: boolean;
+}
+
+export async function queryLibrary(
+  sectionKey: string,
+  params: QueryLibraryParams = {}
+): Promise<PlexMediaItem[]> {
+  const qs = new URLSearchParams();
+  if (params.genre) qs.set('genre', params.genre);
+  if (params.year !== undefined) qs.set('year', String(params.year));
+  if (params.resolution) qs.set('resolution', params.resolution);
+  if (params.sort) qs.set('sort', params.sort);
+  if (params.unwatched) qs.set('unwatched', '1');
+  qs.set('X-Plex-Container-Start', String(params.start ?? 0));
+  if (params.limit !== undefined) {
+    qs.set('X-Plex-Container-Size', String(params.limit));
+  }
+  const query = qs.toString();
+  const path = `/library/sections/${sectionKey}/all${query ? `?${query}` : ''}`;
+  const res = await plexFetch(serverApi(path));
+  const data = await res.json();
+  return data.MediaContainer?.Metadata || [];
+}
+
+export async function getOnDeck(): Promise<PlexMediaItem[]> {
+  const res = await plexFetch(serverApi('/library/onDeck'));
+  const data = await res.json();
+  return data.MediaContainer?.Metadata || [];
+}
+
+async function getFacet(sectionKey: string, facet: string): Promise<PlexFacet[]> {
+  const res = await plexFetch(serverApi(`/library/sections/${sectionKey}/${facet}`));
+  const data = await res.json();
+  const dirs = data.MediaContainer?.Directory;
+  if (!Array.isArray(dirs)) return [];
+  return dirs.map((d: { key: string; title: string }) => ({ key: d.key, title: d.title }));
+}
+
+export function getGenres(sectionKey: string): Promise<PlexFacet[]> {
+  return getFacet(sectionKey, 'genre');
+}
+
+export function getResolutions(sectionKey: string): Promise<PlexFacet[]> {
+  return getFacet(sectionKey, 'resolution');
+}
+
+export function getYears(sectionKey: string): Promise<PlexFacet[]> {
+  return getFacet(sectionKey, 'year');
+}
+
+export interface PrimarySections {
+  movies?: PlexLibrary;
+  shows?: PlexLibrary;
+  all: PlexLibrary[];
+}
+
+export async function getPrimarySections(): Promise<PrimarySections> {
+  const all = await getLibraries();
+  return {
+    movies: all.find((l) => l.type === 'movie'),
+    shows: all.find((l) => l.type === 'show'),
+    all,
+  };
 }
 
 export function getStreamUrl(partKey: string): string {

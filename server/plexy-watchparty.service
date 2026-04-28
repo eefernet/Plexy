@@ -1,0 +1,26 @@
+[Unit]
+Description=Plexy Watch Party WebSocket server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=plexy
+Group=plexy
+WorkingDirectory=/opt/plexy
+Environment=NODE_ENV=production
+Environment=PORT=8080
+ExecStart=/usr/bin/npx tsx server/index.ts
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/plexy
+
+[Install]
+WantedBy=multi-user.target

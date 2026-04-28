@@ -1,0 +1,26 @@
+# Plexy watch party reverse proxy.
+# Replace watchparty.example.com with your hostname (real domain or DDNS, e.g. *.duckdns.org).
+# Caddy automatically obtains and renews a Let's Encrypt cert as long as ports 80 and 443
+# are reachable from the public internet.
+
+watchparty.example.com {
+	encode zstd gzip
+
+	# WebSocket connections (and any HTTP fallback) → Node server on loopback.
+	reverse_proxy localhost:8080
+
+	# Light hardening.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+
+	# Optional: cap log volume.
+	log {
+		output file /var/log/caddy/plexy-watchparty.log {
+			roll_size 10mb
+			roll_keep 3
+		}
+	}
+}
